@@ -3,6 +3,11 @@
  * 通用工具函数
  */
 
+/** 可信反向代理 IP 列表：仅当直连地址在此列表内才采信 X-Forwarded-For，防止伪造头绕过登录锁定 */
+if (!defined('TRUSTED_PROXIES')) {
+    define('TRUSTED_PROXIES', []);
+}
+
 /* PHP 7.x 兼容：PHP 8 内置的 str_* 函数 */
 if (!function_exists('str_contains')) {
     function str_contains(string $haystack, string $needle): bool
@@ -23,9 +28,16 @@ if (!function_exists('str_ends_with')) {
     }
 }
 
-function setting(string $group, ?string $key = null, $default = null)
+/** 设置缓存句柄：保存配置时可按分组失效 */
+function &setting_cache(): array
 {
     static $cache = [];
+    return $cache;
+}
+
+function setting(string $group, ?string $key = null, $default = null)
+{
+    $cache = &setting_cache();
     if (!array_key_exists($group, $cache)) {
         try {
             $stmt = DB::get()->prepare('SELECT value FROM settings WHERE key = ?');
@@ -46,6 +58,8 @@ function save_setting(string $group, array $values): void
 {
     $stmt = DB::get()->prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
     $stmt->execute([$group, json_encode($values, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
+    $cache = &setting_cache();
+    unset($cache[$group]);
 }
 
 function e($value): string
@@ -382,8 +396,8 @@ function detect_image_ext(string $path): string
             IMAGETYPE_PNG  => 'png',
             IMAGETYPE_GIF  => 'gif',
         ];
-        if (isset($map[$info[0]])) {
-            return $map[$info[0]];
+        if (isset($map[$info[2]])) {
+            return $map[$info[2]];
         }
     }
 
@@ -403,20 +417,37 @@ function is_logged_in(): bool
     return !empty($_SESSION['user_id']);
 }
 
-/** 客户端 IP：优先取代理头，但只接受合法 IP 字面量 */
+/** 是否已完成安装：users 表存在管理员账号即视为已安装 */
+function is_installed(): bool
+{
+    static $installed = null;
+    if ($installed !== null) return $installed;
+    try {
+        $installed = (int)DB::get()->query('SELECT COUNT(*) FROM users')->fetchColumn() > 0;
+    } catch (Throwable $e) {
+        $installed = false;
+    }
+    return $installed;
+}
+
+/** 客户端 IP：默认只信直连 REMOTE_ADDR；仅可信代理来源才采信转发头，避免伪造 XFF 绕过登录锁定 */
 function client_ip(): string
 {
-    foreach (['HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP', 'REMOTE_ADDR'] as $key) {
-        if (empty($_SERVER[$key])) continue;
-        $parts = explode(',', (string)$_SERVER[$key]);
-        foreach ($parts as $part) {
-            $ip = trim($part);
-            if (filter_var($ip, FILTER_VALIDATE_IP)) {
-                return $ip;
+    $remote = trim((string)($_SERVER['REMOTE_ADDR'] ?? ''));
+    $trusted = is_array(TRUSTED_PROXIES) ? TRUSTED_PROXIES : [];
+    if (filter_var($remote, FILTER_VALIDATE_IP) && in_array($remote, $trusted, true)) {
+        foreach (['HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP'] as $key) {
+            if (empty($_SERVER[$key])) continue;
+            // 从右往左取最后一个不可信跳之前的可信 IP：简化为取第一个合法字面量
+            foreach (explode(',', (string)$_SERVER[$key]) as $part) {
+                $ip = trim($part);
+                if (filter_var($ip, FILTER_VALIDATE_IP)) {
+                    return $ip;
+                }
             }
         }
     }
-    return '0.0.0.0';
+    return filter_var($remote, FILTER_VALIDATE_IP) ? $remote : '0.0.0.0';
 }
 
 /**
@@ -530,6 +561,15 @@ function resolve_link(string $link): string
         return $base . $link;
     }
     return $link;
+}
+
+/** 安全输出 CSS url()：转义引号、括号、反斜杠与控制字符，阻断后台字段的 CSS 注入 */
+function css_url(string $url): string
+{
+    $url = resolve_link($url);
+    $url = str_replace(['\\', '"', "'", '(', ')', "\n", "\r", "\t", '<', '>'], '', $url);
+    if ($url === '') return 'none';
+    return 'url("' . $url . '")';
 }
 
 function icon_svg(string $name): string

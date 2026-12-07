@@ -1,6 +1,10 @@
 <?php
 require_once __DIR__ . '/includes/bootstrap.php';
 
+if (!is_installed()) {
+    redirect(base_url() . '/install.php');
+}
+
 $route = $_GET['r'] ?? 'dashboard';
 $title = '后台管理';
 $active = '';
@@ -264,6 +268,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                     unset($navItem);
                     save_setting('navs', $navRows);
+                    save_setting('navs_config', ['open_blank' => !empty($_POST['open_blank']) ? 1 : 0]);
                     break;
                 case 'social':
                     save_setting('socials', $rows('social', ['icon', 'label', 'link']));
@@ -271,17 +276,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 case 'links':
                     save_setting('links', $rows('friend', ['nickname', 'des', 'avatar', 'url']));
                     save_setting('links_page', ['description' => (string)($_POST['links_description'] ?? '')]);
-                    break;
-                case 'comment':
-                    save_setting('comment', [
-                        'enabled' => !empty($_POST['enabled']) ? 1 : 0,
-                        'provider' => (string)($_POST['provider'] ?? 'giscus'),
-                        'giscus_repo' => trim((string)($_POST['giscus_repo'] ?? '')),
-                        'giscus_repo_id' => trim((string)($_POST['giscus_repo_id'] ?? '')),
-                        'giscus_category' => trim((string)($_POST['giscus_category'] ?? 'General')),
-                        'giscus_theme' => (string)($_POST['giscus_theme'] ?? 'preferred_color_scheme'),
-                        'custom_code' => (string)($_POST['custom_code'] ?? ''),
-                    ]);
                     break;
                 case 'features':
                     save_setting('features', [
@@ -296,6 +290,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         'sidebar' => !empty($_POST['sidebar']) ? 1 : 0,
                         'sidebar_recommend' => !empty($_POST['sidebar_recommend']) ? 1 : 0,
                         'sidebar_tags' => !empty($_POST['sidebar_tags']) ? 1 : 0,
+                        'sidebar_friends' => !empty($_POST['sidebar_friends']) ? 1 : 0,
                         'sidebar_recommend_title' => trim((string)($_POST['sidebar_recommend_title'] ?? '精选文章')),
                         'sidebar_tags_title' => trim((string)($_POST['sidebar_tags_title'] ?? '标签')),
                         'stat_posts' => trim((string)($_POST['stat_posts'] ?? '')),
@@ -325,6 +320,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 flash('新密码至少 6 位', 'error');
             } else {
                 DB::get()->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([password_hash($new, PASSWORD_DEFAULT), $_SESSION['user_id']]);
+                @unlink(dirname(DB_FILE) . '/initial-password.txt');
                 flash('密码已修改');
             }
             redirect(admin_url('profile'));
@@ -332,11 +328,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         case 'backup-restore':
             if (!empty($_FILES['dbfile']['tmp_name']) && is_uploaded_file($_FILES['dbfile']['tmp_name'])) {
                 $tmp = dirname(DB_FILE) . '/restore_tmp.db';
+                if (($_FILES['dbfile']['size'] ?? 0) > 100 * 1024 * 1024) {
+                    flash('备份文件不能超过 100MB', 'error');
+                    redirect(admin_url('backup'));
+                }
                 if (move_uploaded_file($_FILES['dbfile']['tmp_name'], $tmp)) {
                     $header = file_get_contents($tmp, false, null, 0, 16);
                     if ($header === 'SQLite format 3' . "\0") {
                         copy(DB_FILE, dirname(DB_FILE) . '/backup-' . date('YmdHis') . '.db');
+                        // 关闭旧连接并移除残留的 WAL/SHM，避免旧日志污染恢复后的新库
+                        DB::close();
+                        @unlink(DB_FILE . '-wal');
+                        @unlink(DB_FILE . '-shm');
                         rename($tmp, DB_FILE);
+                        @unlink($tmp);
                         flash('数据库已恢复，请刷新页面');
                     } else {
                         @unlink($tmp);

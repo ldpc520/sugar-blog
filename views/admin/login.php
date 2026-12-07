@@ -19,7 +19,6 @@
     <label>密码<input type="password" name="password" autocomplete="current-password" required></label>
     <button class="btn btn-primary btn-block" type="submit">登录后台</button>
   </form>
-  <div class="login-hint">初始账号 admin / admin123，登录后请尽快修改密码</div>
   <a class="login-back" href="<?= e(url('home')) ?>">← 返回博客首页</a>
 </div>
 </body>

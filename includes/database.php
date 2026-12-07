@@ -28,6 +28,15 @@ class DB
         return self::$pdo;
     }
 
+    /** 关闭当前连接（恢复数据库前调用，确保释放 WAL 文件句柄） */
+    public static function close(): void
+    {
+        if (self::$pdo !== null) {
+            self::$pdo->exec('PRAGMA wal_checkpoint(TRUNCATE)');
+            self::$pdo = null;
+        }
+    }
+
     public static function init(): void
     {
         $db = self::$pdo;
@@ -216,12 +225,7 @@ class DB
             $db->prepare('UPDATE posts SET cover = ? WHERE id = ?')->execute(['/assets/sample-cover.webp', $sample['id']]);
         }
 
-        // 默认管理员 admin / admin123（首次登录后请立即修改）
-        $stmt = $db->query('SELECT COUNT(*) FROM users');
-        if ((int)$stmt->fetchColumn() === 0) {
-            $stmt = $db->prepare('INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?)');
-            $stmt->execute(['admin', password_hash('admin123', PASSWORD_DEFAULT), date('Y-m-d H:i:s')]);
-        }
+        // 管理员账号由 install.php 安装向导创建；users 表为空即视为未安装
 
         // 示例文章
         $stmt = $db->query('SELECT COUNT(*) FROM posts');

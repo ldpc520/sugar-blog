@@ -1,6 +1,10 @@
 <?php
 require_once __DIR__ . '/includes/bootstrap.php';
 
+if (!is_installed()) {
+    redirect(base_url() . '/install.php');
+}
+
 $route   = $_GET['r'] ?? 'home';
 $site    = setting('site');
 $title   = $site['title'] ?? '我的博客';

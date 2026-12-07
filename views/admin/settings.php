@@ -8,7 +8,6 @@ $tabs = [
     'nav'          => '导航菜单',
     'social'       => '社交链接',
     'links'        => '友情链接',
-    'comment'      => '评论系统',
     'features'     => '功能开关',
     'about'        => '关于页面',
 ];
@@ -20,8 +19,6 @@ $ann     = setting('announcement');
 $navs    = setting('navs') ?: [];
 $socials = setting('socials') ?: [];
 $friends = setting('links') ?: [];
-$comment = setting('comment');
-$feats   = setting('features');
 $about   = setting('about', 'content', '');
 
 function s_text(string $name, string $label, $value, string $placeholder = '', string $hint = ''): void
@@ -175,6 +172,7 @@ function s_number(string $name, string $label, $value, int $min = 0, int $max = 
   <?php elseif ($tab === 'nav'): ?>
   <div class="card settings-card">
     <div class="card-head"><h2>顶部导航菜单</h2><button type="button" class="btn btn-ghost btn-sm" data-add="nav-row">＋ 添加菜单项</button></div>
+    <?php s_check('open_blank', '所有导航链接从新窗口打开', !empty(setting('navs_config', 'open_blank')), '开启后一级菜单与子菜单的跳转全部使用新窗口，忽略下方每一项单独的窗口设置'); ?>
     <div class="repeater repeater-nav" id="nav-row">
       <?php foreach ($navs as $nav): ?>
         <div class="repeat-row nav-row">
@@ -225,24 +223,6 @@ function s_number(string $name, string $label, $value, int $min = 0, int $max = 
     </div>
   </div>
 
-  <?php elseif ($tab === 'comment'): ?>
-  <div class="card settings-card">
-    <div class="card-head"><h2>评论系统</h2><span class="muted">支持 Giscus（GitHub Discussions）或自定义代码</span></div>
-    <div class="settings-grid two">
-      <?php s_check('enabled', '启用文章评论', !empty($comment['enabled'])); ?>
-      <div class="field"><label>评论方式</label><select name="provider"><option value="giscus" <?= ($comment['provider'] ?? '') === 'giscus' ? 'selected' : '' ?>>Giscus</option><option value="custom" <?= ($comment['provider'] ?? '') === 'custom' ? 'selected' : '' ?>>自定义代码</option></select></div>
-      <?php s_plain('giscus_repo', 'Giscus 仓库（owner/repo）', $comment['giscus_repo'] ?? '', 'owner/repo'); ?>
-      <?php s_plain('giscus_repo_id', 'Repository ID', $comment['giscus_repo_id'] ?? '', 'R_kgDO...'); ?>
-      <?php s_plain('giscus_category', 'Discussion 分类', $comment['giscus_category'] ?? 'General', 'General'); ?>
-      <div class="field"><label>Giscus 主题</label><select name="giscus_theme">
-        <?php foreach (['preferred_color_scheme' => '跟随系统', 'light' => '浅色', 'dark' => '深色', 'transparent_dark' => '透明深色'] as $k => $v): ?>
-          <option value="<?= $k ?>" <?= ($comment['giscus_theme'] ?? '') === $k ? 'selected' : '' ?>><?= $v ?></option>
-        <?php endforeach; ?>
-      </select></div>
-    </div>
-    <div class="field full"><label>自定义评论代码（填入 HTML/JS 片段）</label><textarea name="custom_code" rows="6" class="code-area"><?= e($comment['custom_code'] ?? '') ?></textarea></div>
-  </div>
-
   <?php elseif ($tab === 'features'): ?>
   <div class="card settings-card">
     <div class="card-head"><h2>功能开关</h2></div>
@@ -256,6 +236,7 @@ function s_number(string $name, string $label, $value, int $min = 0, int $max = 
       <?php s_check('sidebar', '首页右侧栏', (bool)setting('features', 'sidebar', 1), '作者卡片 / 推荐文章 / 标签云'); ?>
       <?php s_check('sidebar_recommend', '侧栏推荐文章', (bool)setting('features', 'sidebar_recommend', 1)); ?>
       <?php s_check('sidebar_tags', '侧栏标签云', (bool)setting('features', 'sidebar_tags', 1)); ?>
+      <?php s_check('sidebar_friends', '首页右侧栏显示友情链接', !empty($feats['sidebar_friends']), '在首页右侧栏推荐文章下方展示友情链接列表'); ?>
     </div>
     <div class="settings-grid two">
       <?php s_text('reward_wechat', '微信收款码 URL', $feats['reward_wechat'] ?? '', '/uploads/wechat.png'); ?>

@@ -66,35 +66,6 @@
     </section>
     <?php endif; ?>
 
-    <?php
-      $comment = setting('comment');
-      if (!empty($comment['enabled'])):
-    ?>
-    <section class="comment-section">
-      <h2>评论</h2>
-      <?php if (($comment['provider'] ?? 'giscus') === 'giscus' && !empty($comment['giscus_repo']) && !empty($comment['giscus_repo_id'])): ?>
-        <div class="giscus" id="giscus-thread"></div>
-        <script>
-          (function(){
-            var s = document.createElement('script');
-            s.src = 'https://giscus.app/client.js';
-            s.setAttribute('data-repo', <?= json_encode($comment['giscus_repo']) ?>);
-            s.setAttribute('data-repo-id', <?= json_encode($comment['giscus_repo_id']) ?>);
-            s.setAttribute('data-category', <?= json_encode($comment['giscus_category'] ?? 'General') ?>);
-            s.setAttribute('data-mapping', 'pathname');
-            s.setAttribute('data-reactions-enabled', '1');
-            s.setAttribute('data-emit-metadata', '0');
-            s.setAttribute('data-theme', <?= json_encode($comment['giscus_theme'] ?? 'preferred_color_scheme') ?>);
-            s.setAttribute('data-lang', 'zh-CN');
-            s.crossOrigin = 'anonymous';
-            s.async = true;
-            document.getElementById('giscus-thread').appendChild(s);
-          })();
-        </script>
-      <?php endif; ?>
-      <?php if (!empty($comment['custom_code'])): ?><?= $comment['custom_code'] ?><?php endif; ?>
-    </section>
-    <?php endif; ?>
   </article>
 
   <?php if (setting('features', 'toc') && $toc): ?>

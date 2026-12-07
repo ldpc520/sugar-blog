@@ -7,6 +7,7 @@ $heroTexts    = array_values(array_unique(array_merge([$mottoText], $inspiringTe
 $showSidebar = (bool)setting('features', 'sidebar', 1);
 $sidePosts = get_posts(['limit' => 10])['items'];
 $sideTags = array_slice(get_tags(), 0, 12);
+$friends = setting('links') ?: [];
 $db = DB::get();
 $statPosts = (int)$db->query("SELECT COUNT(*) FROM posts WHERE status = 'published'")->fetchColumn();
 $statMonth = (int)$db->query("SELECT COUNT(*) FROM posts WHERE status = 'published' AND published_at >= '" . date('Y-m-01') . "'")->fetchColumn();
@@ -56,6 +57,27 @@ if (setting('features', 'stat_views') !== '') $statViews = (int)setting('feature
           <li class="rank-item"><span class="rank-num rank-<?= min(3, $idx + 1) ?>"><?= $idx + 1 ?></span><span class="rank-text"><a href="<?= e(post_url($sp)) ?>" title="<?= e($sp['title']) ?>"><?= e($sp['title']) ?></a><time><?= e(format_date($sp['published_at'])) ?></time></span></li>
         <?php endforeach; ?>
       </ol>
+    </div>
+    <?php endif; ?>
+
+    <?php if ((bool)setting('features', 'sidebar_friends', 0) && $friends): ?>
+    <div class="side-widget">
+      <h3 class="widget-title">🔗 友情链接</h3>
+      <ul class="friend-list">
+        <?php foreach ($friends as $f): ?>
+          <li class="friend-item">
+            <a href="<?= e(resolve_link($f['url'] ?? '#')) ?>" target="_blank" rel="noopener">
+              <div class="friend-avatar">
+                <?php if (!empty($f['avatar'])): ?><img src="<?= e(resolve_link($f['avatar'])) ?>" alt="<?= e($f['nickname']) ?>" loading="lazy"><?php else: ?><span><?= e(mb_substr($f['nickname'] ?? '?', 0, 1)) ?></span><?php endif; ?>
+              </div>
+              <div class="friend-info">
+                <div class="friend-name"><?= e($f['nickname'] ?? '') ?></div>
+                <div class="friend-des"><?= e($f['des'] ?? '') ?></div>
+              </div>
+            </a>
+          </li>
+        <?php endforeach; ?>
+      </ul>
     </div>
     <?php endif; ?>
 

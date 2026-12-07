@@ -40,7 +40,7 @@ class Markdown
             $code = rtrim($m[2], "\n");
             $key = 'CODEBLOCK' . count($this->codeBlocks) . 'END';
             $label = $lang ? '<span class="code-lang">' . e($lang) . '</span>' : '';
-            $this->codeBlocks[$key] = '<div class="code-wrap">' . $label . '<pre><code' . ($lang ? ' class="language-' . e($lang) . '"' : '') . '>' . e($code) . '</code></pre></div>';
+            $this->codeBlocks[$key] = '<div class="code-wrap"><div class="code-actions">' . $label . '<button class="copy-btn" type="button" title="复制代码" aria-label="复制代码">复制</button></div><pre><code' . ($lang ? ' class="language-' . e($lang) . '"' : '') . '>' . e($code) . '</code></pre></div>';
             return "\n\n" . $key . "\n\n";
         }, $text) ?? $text;
 

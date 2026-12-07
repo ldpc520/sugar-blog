@@ -1,6 +1,7 @@
 <?php
 $ann      = setting('announcement');
 $navs     = setting('navs') ?: [];
+$navBlank = !empty(setting('navs_config', 'open_blank'));
 $socials  = setting('socials') ?: [];
 $footer   = setting('footer');
 $appear   = setting('appearance');
@@ -30,7 +31,7 @@ $annKey   = md5(json_encode($ann, JSON_UNESCAPED_UNICODE));
   --radius: <?= (int)($appear['radius'] ?? 14) ?>px;
   --font-size: <?= (int)($appear['font_size'] ?? 15) ?>px;
   --post-width: <?= (int)($appear['post_width'] ?? 860) ?>px;
-  --site-bg: <?= !empty($site['bg_image']) ? 'url(' . json_encode(resolve_link($site['bg_image']), JSON_UNESCAPED_SLASHES) . ')' : 'none' ?>;
+  --site-bg: <?= css_url($site['bg_image'] ?? '') ?>;
   --bg-size: <?= ($site['bg_repeat'] ?? 'repeat') === 'cover' ? 'cover' : 'auto' ?>;
   --bg-repeat: <?= ($site['bg_repeat'] ?? 'repeat') === 'cover' ? 'no-repeat' : 'repeat' ?>;
 }
@@ -65,28 +66,35 @@ $annKey   = md5(json_encode($ann, JSON_UNESCAPED_UNICODE));
         <?php $children = $nav['children'] ?? []; if (!is_array($children)) $children = []; ?>
         <?php if ($children): ?>
           <div class="nav-dropdown">
-            <a class="nav-link<?= $isActive ? ' active' : '' ?>" href="<?= e($link) ?>" target="<?= e($nav['target'] ?? '_self') ?>"><?= e($nav['text'] ?? '') ?><span class="nav-caret">▾</span></a>
+            <a class="nav-link<?= $isActive ? ' active' : '' ?>" href="<?= e($link) ?>" target="<?= e($navBlank ? '_blank' : ($nav['target'] ?? '_self')) ?>"><?= e($nav['text'] ?? '') ?><span class="nav-caret">▾</span></a>
             <div class="dropdown-menu">
               <?php foreach ($children as $child): ?>
-                <a href="<?= e(resolve_link($child['link'] ?? '#')) ?>" target="<?= e($child['target'] ?? '_self') ?>"><?= e($child['text'] ?? '') ?></a>
+                <a href="<?= e(resolve_link($child['link'] ?? '#')) ?>" target="<?= e($navBlank ? '_blank' : ($child['target'] ?? '_self')) ?>"><?= e($child['text'] ?? '') ?></a>
               <?php endforeach; ?>
             </div>
           </div>
         <?php else: ?>
-          <a class="nav-link<?= $isActive ? ' active' : '' ?>" href="<?= e($link) ?>" target="<?= e($nav['target'] ?? '_self') ?>"><?= e($nav['text'] ?? '') ?></a>
+          <a class="nav-link<?= $isActive ? ' active' : '' ?>" href="<?= e($link) ?>" target="<?= e($navBlank ? '_blank' : ($nav['target'] ?? '_self')) ?>"><?= e($nav['text'] ?? '') ?></a>
         <?php endif; ?>
       <?php endforeach; ?>
     </nav>
 
     <div class="header-actions">
-      <a class="admin-entry" href="<?= e(admin_url('dashboard')) ?>" title="进入后台管理">
+      <a class="admin-entry" href="<?= e(admin_url('dashboard')) ?>" title="<?= is_logged_in() ? '进入后台管理' : '登录后台' ?>">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2 2-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21h-2.8v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1-2-2 .1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H5v-2.8h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1 2-2 .1.1a1.7 1.7 0 0 0 1.9.3H11a1.7 1.7 0 0 0 1-1.5V5h2.8v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1 2 2-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21v2.8h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
-        后台
+        <?= is_logged_in() ? '后台' : '登录' ?>
       </a>
       <button class="icon-btn" id="theme-toggle" title="切换明暗主题" aria-label="切换明暗主题">
         <svg class="sun-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
         <svg class="moon-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
       </button>
+      <div class="header-social">
+        <?php foreach ($socials as $s): ?>
+          <a href="<?= e(resolve_link($s['link'] ?? '#')) ?>" title="<?= e($s['label'] ?? '') ?>" target="_blank" rel="noopener" aria-label="<?= e($s['label'] ?? '') ?>">
+            <?= icon_svg($s['icon'] ?? 'link') ?>
+          </a>
+        <?php endforeach; ?>
+      </div>
       <button class="icon-btn menu-toggle" id="menu-toggle" aria-label="菜单">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
       </button>
@@ -110,13 +118,6 @@ $annKey   = md5(json_encode($ann, JSON_UNESCAPED_UNICODE));
       <?php endif; ?>
     </div>
     <div class="footer-copyright"><?= e($footer['copyright'] ?? '') ?></div>
-    <div class="footer-social">
-      <?php foreach ($socials as $s): ?>
-        <a href="<?= e(resolve_link($s['link'] ?? '#')) ?>" title="<?= e($s['label'] ?? '') ?>" target="_blank" rel="noopener" aria-label="<?= e($s['label'] ?? '') ?>">
-          <?= icon_svg($s['icon'] ?? 'link') ?>
-        </a>
-      <?php endforeach; ?>
-    </div>
   </div>
 </footer>
 
