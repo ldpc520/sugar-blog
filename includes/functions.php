@@ -760,10 +760,16 @@ function check_remote_version(bool $force = false): array
         return $cache;
     }
     $latest = null;
-    $url = 'https://raw.githubusercontent.com/' . update_repo() . '/main/includes/bootstrap.php';
-    $body = http_get_remote($url, 4);
-    if ($body !== false && preg_match("/BLOG_VERSION',\s*'([0-9][0-9A-Za-z.\-]*)'/", $body, $m)) {
-        $latest = $m[1];
+    $urls = [
+        'https://gitee.com/' . (defined('UPDATE_REPO_GITEE') ? UPDATE_REPO_GITEE : 'ldtv/sugar-blog') . '/raw/main/includes/bootstrap.php',
+        'https://raw.githubusercontent.com/' . update_repo() . '/main/includes/bootstrap.php',
+    ];
+    foreach ($urls as $url) {
+        $body = http_get_remote($url, 4);
+        if ($body !== false && preg_match("/BLOG_VERSION',\s*'([0-9][0-9A-Za-z.\-]*)'/", $body, $m)) {
+            $latest = $m[1];
+            break;
+        }
     }
     if ($latest === null && is_array($cache) && !empty($cache['latest'])) {
         $latest = $cache['latest']; // 检测失败时沿用上次结果

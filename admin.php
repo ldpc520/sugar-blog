@@ -439,11 +439,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect(admin_url('upgrade'));
 
         case 'upgrade-remote':
-            $zipUrl = 'https://codeload.github.com/' . update_repo() . '/zip/refs/heads/main';
             $tmpZip = dirname(DB_FILE) . '/remote-upgrade.zip';
-            $data = http_get_remote($zipUrl, 60);
+            $data = false;
+            foreach ([
+                'https://gitee.com/' . (defined('UPDATE_REPO_GITEE') ? UPDATE_REPO_GITEE : 'ldtv/sugar-blog') . '/repository/archive/main.zip',
+                'https://codeload.github.com/' . update_repo() . '/zip/refs/heads/main',
+            ] as $zipUrl) {
+                $data = http_get_remote($zipUrl, 60);
+                if ($data !== false && strlen($data) >= 1024) break;
+            }
             if ($data === false || strlen($data) < 1024) {
-                flash('远程升级失败：下载升级包失败（服务器可能无法访问 GitHub）。请打开仓库 https://github.com/' . update_repo() . ' 手动下载压缩包，再用本地上传升级', 'error');
+                flash('远程升级失败：下载升级包失败（服务器可能无法访问 GitHub）。请打开仓库 https://gitee.com/' . (defined('UPDATE_REPO_GITEE') ? UPDATE_REPO_GITEE : 'ldtv/sugar-blog') . ' 手动下载压缩包，再用本地上传升级', 'error');
                 redirect(admin_url('upgrade'));
             }
             file_put_contents($tmpZip, $data);

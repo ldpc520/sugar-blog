@@ -1,8 +1,9 @@
 <?php
 declare(strict_types=1);
 
-define('BLOG_VERSION', '1.2.1');
-define('UPDATE_REPO', 'ldpc520/sugar-blog');
+define('BLOG_VERSION', '1.3.0');
+define('UPDATE_REPO', 'ldpc520/sugar-blog'); // GitHub 镜像
+define('UPDATE_REPO_GITEE', 'ldtv/sugar-blog'); // Gitee 优先
 
 mb_internal_encoding('UTF-8');
 date_default_timezone_set('Asia/Shanghai');
