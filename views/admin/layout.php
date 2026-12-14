@@ -35,11 +35,12 @@
       <div class="nav-group-title">系统</div>
       <a class="side-link<?= $active === 'profile' ? ' active' : '' ?>" href="<?= e(admin_url('profile')) ?>"><span class="side-icon">♙</span>账号设置</a>
       <a class="side-link<?= $active === 'backup' ? ' active' : '' ?>" href="<?= e(admin_url('backup')) ?>"><span class="side-icon">▣</span>数据备份</a>
+      <a class="side-link<?= $active === 'upgrade' ? ' active' : '' ?>" href="<?= e(admin_url('upgrade')) ?>"><span class="side-icon">⬆</span>系统升级</a>
       <a class="side-link" href="<?= e(url('home')) ?>" target="_blank"><span class="side-icon">↗</span>查看网站</a>
     </nav>
     <div class="sidebar-foot">
       <div class="user-chip"><span class="user-avatar"><?= e(mb_substr($adminUser['username'] ?? 'A', 0, 1)) ?></span><span><?= e($adminUser['username'] ?? 'admin') ?></span></div>
-      <a class="logout-link" href="<?= e(admin_url('logout')) ?>">退出登录</a>
+      <form method="post" action="<?= e(admin_url('logout')) ?>" style="margin:0"><?= csrf_field() ?><button type="submit" class="logout-link" style="background:none;border:0;cursor:pointer;width:100%">退出登录</button></form>
     </div>
   </aside>
 

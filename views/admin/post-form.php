@@ -60,7 +60,7 @@ $publishedValue = !empty($post['published_at']) ? date('Y-m-d\TH:i', strtotime($
         </div>
         <label class="check-row"><input type="checkbox" name="featured" value="1" <?= !empty($post['featured']) ? 'checked' : '' ?>> 设为精选文章</label>
         <div class="field">
-          <label>排序值（越小越靠前）</label>
+          <label>排序值（越大越靠前）</label>
           <input type="number" name="sort_order" value="<?= (int)($post['sort_order'] ?? 0) ?>">
         </div>
         <button class="btn btn-primary btn-block" type="submit">💾 保存文章</button>

@@ -15,7 +15,14 @@ $annKey   = md5(json_encode($ann, JSON_UNESCAPED_UNICODE));
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?= e($title) ?></title>
-<meta name="description" content="<?= e($site['description'] ?? '') ?>">
+<meta name="description" content="<?= e($metaDescription ?? ($site['description'] ?? '')) ?>">
+<meta property="og:type" content="<?= e($ogType ?? 'website') ?>">
+<meta property="og:title" content="<?= e($title) ?>">
+<meta property="og:description" content="<?= e($metaDescription ?? ($site['description'] ?? '')) ?>">
+<meta property="og:site_name" content="<?= e($site['title'] ?? '') ?>">
+<?php if (!empty($metaImage)): ?><meta property="og:image" content="<?= e($metaImage) ?>"><?php endif; ?>
+<?php if (!empty($canonical)): ?><link rel="canonical" href="<?= e($canonical) ?>"><meta property="og:url" content="<?= e($canonical) ?>"><?php endif; ?>
+<meta name="twitter:card" content="<?= !empty($metaImage) ? 'summary_large_image' : 'summary' ?>">
 <meta name="keywords" content="<?= e($site['keywords'] ?? '') ?>">
 <?php if (!empty($site['favicon'])): ?>
 <link rel="icon" href="<?= e(resolve_link($site['favicon'])) ?>">
@@ -35,7 +42,7 @@ $annKey   = md5(json_encode($ann, JSON_UNESCAPED_UNICODE));
   --bg-size: <?= ($site['bg_repeat'] ?? 'repeat') === 'cover' ? 'cover' : 'auto' ?>;
   --bg-repeat: <?= ($site['bg_repeat'] ?? 'repeat') === 'cover' ? 'no-repeat' : 'repeat' ?>;
 }
-<?= (string)($appear['custom_css'] ?? '') ?>
+<?= str_ireplace('</style', '<\\/style', (string)($appear['custom_css'] ?? '')) ?>
 </style>
 </head>
 <body>
@@ -133,7 +140,8 @@ $annKey   = md5(json_encode($ann, JSON_UNESCAPED_UNICODE));
       <?php $annBtnIndex = 0; foreach ($ann['items'] as $item): ?>
         <?php
           $type = $item['type'] ?? 'text';
-          $style = !empty($item['style']) ? ' style="' . e($item['style']) . '"' : '';
+          $safeStyle = safe_inline_style((string)($item['style'] ?? ''));
+          $style = $safeStyle !== '' ? ' style="' . e($safeStyle) . '"' : '';
         ?>
         <?php if ($type === 'image' && !empty($item['src'])): ?>
           <div class="ann-item"<?= $style ?>><?php if (!empty($item['link'])): ?><a href="<?= e(resolve_link($item['link'])) ?>" target="_blank" rel="noopener"><?php endif; ?><img src="<?= e(resolve_link($item['src'])) ?>" alt="<?= e($item['alt'] ?? '') ?>"><?php if (!empty($item['link'])): ?></a><?php endif; ?></div>

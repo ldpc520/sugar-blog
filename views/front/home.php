@@ -5,27 +5,38 @@ $inspiring    = setting('home', 'inspiring') ?: [];
 $inspiringTexts = array_values(array_filter(array_column($inspiring, 'content')));
 $heroTexts    = array_values(array_unique(array_merge([$mottoText], $inspiringTexts)));
 $showSidebar = (bool)setting('features', 'sidebar', 1);
-$sidePosts = get_posts(['limit' => 10])['items'];
+$sidePosts = get_posts(['featured' => true, 'limit' => max(1, (int)setting('home', 'featured_count', 3))])['items'];
+if (!$sidePosts) $sidePosts = get_posts(['limit' => max(1, (int)setting('home', 'featured_count', 3))])['items'];
 $sideTags = array_slice(get_tags(), 0, 12);
 $friends = setting('links') ?: [];
 $db = DB::get();
 $statPosts = (int)$db->query("SELECT COUNT(*) FROM posts WHERE status = 'published'")->fetchColumn();
 $statMonth = (int)$db->query("SELECT COUNT(*) FROM posts WHERE status = 'published' AND published_at >= '" . date('Y-m-01') . "'")->fetchColumn();
 $statViews = (int)$db->query('SELECT COALESCE(SUM(views), 0) FROM posts')->fetchColumn();
-if (setting('features', 'stat_posts') !== '') $statPosts = (int)setting('features', 'stat_posts');
-if (setting('features', 'stat_month') !== '') $statMonth = (int)setting('features', 'stat_month');
-if (setting('features', 'stat_views') !== '') $statViews = (int)setting('features', 'stat_views');
+foreach (['stat_posts' => &$statPosts, 'stat_month' => &$statMonth, 'stat_views' => &$statViews] as $k => &$v) {
+    $override = setting('features', $k);
+    if ($override !== null && $override !== '') $v = (int)$override;
+}
+unset($v);
 ?>
 <section class="hero-compact">
   <div class="hero-compact-inner">
     <?php if (setting('home', 'hero_avatar', 0) && !empty($site['avatar'])): ?><img class="hero-avatar" src="<?= e(resolve_link($site['avatar'])) ?>" alt=""><?php endif; ?>
     <h1 class="hero-compact-title"><?= e($site['name'] ?: $site['title']) ?><?php if ($heroTagline !== ''): ?><span class="hero-tagline"><?= e($heroTagline) ?></span><?php endif; ?></h1>
-    <p class="hero-compact-sub hero-inspiring" data-texts="<?= e(json_encode($heroTexts, JSON_UNESCAPED_UNICODE)) ?>" data-timeout="<?= (int)setting('home', 'inspiring_timeout', 3500) ?>"><span id="inspiring-text"><?= e($heroTexts[0]) ?></span></p>
+    <p class="hero-compact-sub hero-inspiring" data-texts="<?= e(json_encode($heroTexts, JSON_UNESCAPED_UNICODE)) ?>" data-timeout="<?= (int)setting('home', 'inspiring_timeout', 3500) ?>"><span id="inspiring-text"><?= e($heroTexts[0] ?? '') ?></span></p>
   </div>
 </section>
 
-<div class="container home-layout">
+<div class="container home-layout<?= !empty($featured['items']) ? ' has-featured' : '' ?>">
   <div class="home-main">
+    <?php if (!empty($featured['items'])): ?>
+      <section class="featured-section">
+        <h2 class="section-title">精选文章</h2>
+        <div class="post-list">
+          <?php foreach ($featured['items'] as $post): include __DIR__ . '/parts/card.php'; endforeach; ?>
+        </div>
+      </section>
+    <?php endif; ?>
     <?php if ($result['items']): ?>
       <div class="post-list">
         <?php foreach ($result['items'] as $post): include __DIR__ . '/parts/card.php'; endforeach; ?>

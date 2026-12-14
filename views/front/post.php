@@ -52,6 +52,30 @@
       </div>
     </nav>
 
+    <?php $commentCfg = setting('comment'); ?>
+    <?php if (!empty($commentCfg['enabled'])): ?>
+    <section class="comment-section">
+      <h2>评论</h2>
+      <?php if (($commentCfg['provider'] ?? 'giscus') === 'custom'): ?>
+        <?= (string)($commentCfg['custom_code'] ?? '') ?>
+      <?php elseif (!empty($commentCfg['giscus_repo']) && !empty($commentCfg['giscus_repo_id'])): ?>
+        <script src="https://giscus.app/client.js"
+          data-repo="<?= e($commentCfg['giscus_repo']) ?>"
+          data-repo-id="<?= e($commentCfg['giscus_repo_id']) ?>"
+          data-category="<?= e($commentCfg['giscus_category'] ?? 'General') ?>"
+          data-category-id="<?= e($commentCfg['giscus_category_id'] ?? '') ?>"
+          data-mapping="pathname"
+          data-strict="0"
+          data-reactions-enabled="1"
+          data-emit-metadata="0"
+          data-input-position="bottom"
+          data-theme="<?= e($commentCfg['giscus_theme'] ?? 'preferred_color_scheme') ?>"
+          data-lang="zh-CN"
+          crossorigin="anonymous" async></script>
+      <?php endif; ?>
+    </section>
+    <?php endif; ?>
+
     <?php if (!empty($related)): ?>
     <section class="related-section">
       <h2>相关文章</h2>

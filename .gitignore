@@ -1,0 +1,9 @@
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/install.lock
+data/backup-*.db
+data/restore_tmp.db
+uploads/*
+!uploads/.gitkeep
+!uploads/.htaccess

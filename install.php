@@ -43,8 +43,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $error = '两次输入的密码不一致';
             } else {
                 try {
-                    DB::get()->prepare('INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?)')
+                    $db = DB::get();
+                    $db->exec('BEGIN IMMEDIATE');
+                    $exists = (int)$db->query('SELECT COUNT(*) FROM users')->fetchColumn();
+                    if ($exists > 0) {
+                        $db->exec('ROLLBACK');
+                        throw new RuntimeException('博客已完成安装');
+                    }
+                    $db->prepare('INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?)')
                         ->execute([$username, password_hash($password, PASSWORD_DEFAULT), date('Y-m-d H:i:s')]);
+                    $db->exec('COMMIT');
                     @file_put_contents($lockFile, date('Y-m-d H:i:s'));
                     $step = 'done';
                 } catch (Throwable $e) {

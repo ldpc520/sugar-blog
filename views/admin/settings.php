@@ -9,6 +9,7 @@ $tabs = [
     'social'       => '社交链接',
     'links'        => '友情链接',
     'features'     => '功能开关',
+    'comment'      => '评论系统',
     'about'        => '关于页面',
 ];
 $site    = setting('site');
@@ -20,6 +21,8 @@ $navs    = setting('navs') ?: [];
 $socials = setting('socials') ?: [];
 $friends = setting('links') ?: [];
 $about   = setting('about', 'content', '');
+$feats   = setting('features');
+$comment = setting('comment');
 
 function s_text(string $name, string $label, $value, string $placeholder = '', string $hint = ''): void
 {
@@ -62,6 +65,7 @@ function s_number(string $name, string $label, $value, int $min = 0, int $max = 
       <div class="field full"><label>关键词（逗号分隔）</label><input type="text" name="keywords" value="<?= e($site['keywords'] ?? '') ?>"></div>
       <?php s_plain('author', '默认作者', $site['author'] ?? '', '博主'); ?>
       <?php s_plain('email', '联系邮箱', $site['email'] ?? '', 'you@example.com'); ?>
+      <?php s_plain('site_url', '站点根地址（RSS/站点地图用，留空自动）', $site['site_url'] ?? '', 'https://example.com'); ?>
       <?php s_text('avatar', '作者头像 URL', $site['avatar'] ?? '', '/uploads/xxx.jpg'); ?>
       <?php s_text('logo', '站点 Logo URL', $site['logo'] ?? '', '/uploads/xxx.png'); ?>
       <?php s_text('favicon', '网站图标 URL', $site['favicon'] ?? '', '/uploads/favicon.ico'); ?>
@@ -253,6 +257,29 @@ function s_number(string $name, string $label, $value, int $min = 0, int $max = 
       <?php s_plain('stat_label_2', '统计项 2 名称', $feats['stat_label_2'] ?? '本月更新'); ?>
       <?php s_plain('stat_label_3', '统计项 3 名称', $feats['stat_label_3'] ?? '累计浏览'); ?>
     </div>
+  </div>
+
+  <?php elseif ($tab === 'comment'): ?>
+  <div class="card settings-card">
+    <div class="card-head"><h2>评论系统</h2><span class="muted">显示在文章页底部</span></div>
+    <div class="switch-grid">
+      <?php s_check('comment_enabled', '启用评论', !empty($comment['enabled'])); ?>
+    </div>
+    <div class="settings-grid two">
+      <div class="field"><label>评论方式</label>
+        <select name="comment_provider">
+          <option value="giscus" <?= ($comment['provider'] ?? 'giscus') === 'giscus' ? 'selected' : '' ?>>Giscus（GitHub Discussions）</option>
+          <option value="custom" <?= ($comment['provider'] ?? '') === 'custom' ? 'selected' : '' ?>>自定义代码</option>
+        </select>
+      </div>
+      <?php s_plain('giscus_repo', 'Giscus 仓库（owner/repo）', $comment['giscus_repo'] ?? '', 'owner/repo'); ?>
+      <?php s_plain('giscus_repo_id', 'Giscus Repo ID', $comment['giscus_repo_id'] ?? '', 'R_kgDO...'); ?>
+      <?php s_plain('giscus_category', 'Giscus 分类名', $comment['giscus_category'] ?? 'General', 'General'); ?>
+      <?php s_plain('giscus_category_id', 'Giscus Category ID', $comment['giscus_category_id'] ?? '', 'DIC_kwDO...'); ?>
+      <?php s_plain('giscus_theme', 'Giscus 主题', $comment['giscus_theme'] ?? 'preferred_color_scheme', 'preferred_color_scheme'); ?>
+    </div>
+    <div class="field full"><label>自定义评论代码（选择「自定义代码」时生效，原样输出到文章页）</label><textarea name="comment_custom_code" rows="6" class="code-area" placeholder="粘贴评论系统提供的 HTML/JS 代码"><?= e($comment['custom_code'] ?? '') ?></textarea></div>
+    <p class="field-hint pad">Giscus 参数在 giscus.app 配置页生成；仓库需开启 Discussions 并安装 giscus app。</p>
   </div>
 
   <?php elseif ($tab === 'about'): ?>

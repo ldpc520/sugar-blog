@@ -91,8 +91,17 @@ class DB
             );
             CREATE INDEX IF NOT EXISTS idx_posts_status ON posts(status);
             CREATE INDEX IF NOT EXISTS idx_posts_category ON posts(category_id);
+            CREATE INDEX IF NOT EXISTS idx_posts_status_pub ON posts(status, published_at);
+            CREATE INDEX IF NOT EXISTS idx_posts_status_cat ON posts(status, category_id);
             CREATE UNIQUE INDEX IF NOT EXISTS idx_login_attempts_ip_user ON login_attempts(ip, username);
         ");
+
+        // 迁移只跑一次：schema_version 达标后请求路径不再写库、不再播种示例文章
+        $verStmt = $db->query("SELECT value FROM settings WHERE key = 'schema_version'");
+        $schemaVer = (int)json_decode((string)$verStmt->fetchColumn(), true);
+        if ($schemaVer >= 2) {
+            return;
+        }
 
         // 默认设置（后台所有可修改项）
         foreach (default_settings() as $key => $value) {
@@ -168,9 +177,11 @@ class DB
         $stmt = $db->query("SELECT value FROM settings WHERE key = 'features'");
         $featCfg = json_decode((string)$stmt->fetchColumn(), true);
         if (is_array($featCfg)) {
-            $featCfg = array_merge($defaults['features'], $featCfg);
-            $upd = $db->prepare("UPDATE settings SET value = ? WHERE key = 'features'");
-            $upd->execute([json_encode($featCfg, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
+            $merged = array_merge($defaults['features'], $featCfg);
+            if ($merged !== $featCfg) {
+                $upd = $db->prepare("UPDATE settings SET value = ? WHERE key = 'features'");
+                $upd->execute([json_encode($merged, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
+            }
         }
 
         // 一次性迁移到 sugarat 复刻样式：补齐卡片元素开关、关闭参考站没有的元素、对齐默认文案
@@ -208,15 +219,6 @@ class DB
                 $upd2 = $db->prepare("UPDATE settings SET value = ? WHERE key = 'site'");
                 $upd2->execute([json_encode($siteText, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
             }
-            $stmt3 = $db->query("SELECT value FROM settings WHERE key = 'features'");
-            $featText = json_decode((string)$stmt3->fetchColumn(), true);
-            if (is_array($featText) && ($featText['stat_posts'] ?? '') === '' && ($featText['stat_views'] ?? '') === '') {
-                $featText['stat_posts'] = '577';
-                $featText['stat_month'] = '0';
-                $featText['stat_views'] = '1';
-                $upd3 = $db->prepare("UPDATE settings SET value = ? WHERE key = 'features'");
-                $upd3->execute([json_encode($featText, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
-            }
         }
         // 示例文章封面
         $stmt = $db->query("SELECT id, cover FROM posts WHERE title = '欢迎使用 PHP Blog' LIMIT 1");
@@ -246,6 +248,8 @@ class DB
             $db->exec("INSERT OR IGNORE INTO categories (name, slug, description, sort_order) VALUES ('技术笔记', 'tech', '记录技术学习心得', 1)");
             $db->exec("INSERT OR IGNORE INTO categories (name, slug, description, sort_order) VALUES ('生活随笔', 'life', '记录生活点滴', 2)");
         }
+
+        $db->prepare("INSERT INTO settings (key, value) VALUES ('schema_version', '2') ON CONFLICT(key) DO UPDATE SET value = '2'")->execute();
     }
 }
 
@@ -264,6 +268,7 @@ function default_settings(): array
             'favicon'     => '/assets/sugarat-avatar.jpeg',
             'bg_image'    => '/assets/leaf-bg.webp',
             'bg_repeat'   => 'repeat',
+            'site_url'    => '',
         ],
         'home' => [
             'motto'            => '只要坚持自己的目标，没有什么不可能',
@@ -343,6 +348,7 @@ function default_settings(): array
             'giscus_repo'     => '',
             'giscus_repo_id'  => '',
             'giscus_category' => 'General',
+            'giscus_category_id' => '',
             'giscus_theme'    => 'preferred_color_scheme',
             'custom_code'     => '',
         ],

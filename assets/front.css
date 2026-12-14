@@ -390,3 +390,10 @@ h1:hover .heading-anchor,h2:hover .heading-anchor,h3:hover .heading-anchor,h4:ho
   .search-form{flex-direction:column}
   .markdown-body{font-size:15.5px}
 }
+
+/* 精选文章区 */
+.featured-section{margin-bottom:28px}
+.featured-section .section-title{font-size:19px;margin:0 0 16px}
+
+/* 有精选区时右侧栏与第一张卡片顶部对齐（让出精选标题高度） */
+.home-layout.has-featured .home-sidebar{margin-top:46px}

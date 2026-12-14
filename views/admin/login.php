@@ -15,7 +15,7 @@
   <?php if (!empty($error)): ?><div class="alert alert-error"><?= e($error) ?></div><?php endif; ?>
   <form method="post" class="login-form">
     <?= csrf_field() ?>
-    <label>用户名<input type="text" name="username" value="<?= e($_POST['username'] ?? 'admin') ?>" autocomplete="username" required autofocus></label>
+    <label>用户名<input type="text" name="username" value="<?= e($_POST['username'] ?? '') ?>" autocomplete="username" required autofocus></label>
     <label>密码<input type="password" name="password" autocomplete="current-password" required></label>
     <button class="btn btn-primary btn-block" type="submit">登录后台</button>
   </form>

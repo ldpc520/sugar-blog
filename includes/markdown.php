@@ -32,13 +32,13 @@ class Markdown
         return $this->renderInner(str_replace(["\r\n", "\r"], "\n", $text));
     }
 
-    private function renderInner(string $text): string
+    private function renderInner(string $text, bool $inQuote = false): string
     {
         // 抽出代码块
         $text = preg_replace_callback('/^```([^\n`]*)\n([\s\S]*?)^```\s*$/m', function ($m) {
             $lang = strtolower(trim($m[1]));
             $code = rtrim($m[2], "\n");
-            $key = 'CODEBLOCK' . count($this->codeBlocks) . 'END';
+            $key = "\x00CODEBLOCK" . count($this->codeBlocks) . "END\x00";
             $label = $lang ? '<span class="code-lang">' . e($lang) . '</span>' : '';
             $this->codeBlocks[$key] = '<div class="code-wrap"><div class="code-actions">' . $label . '<button class="copy-btn" type="button" title="复制代码" aria-label="复制代码">复制</button></div><pre><code' . ($lang ? ' class="language-' . e($lang) . '"' : '') . '>' . e($code) . '</code></pre></div>';
             return "\n\n" . $key . "\n\n";
@@ -56,7 +56,7 @@ class Markdown
             if (trim($line) === '') { $i++; continue; }
 
             // 代码块占位
-            if (preg_match('/^CODEBLOCK(\d+)END$/', trim($line), $m)) {
+            if (preg_match('/^\x00CODEBLOCK(\d+)END\x00$/', trim($line), $m)) {
                 $key = trim($line);
                 $out[] = $this->codeBlocks[$key] ?? '';
                 $i++;
@@ -70,7 +70,7 @@ class Markdown
                 $plain = trim(strip_tags($content));
                 $this->anchorIndex++;
                 $id = 'sec-' . $this->anchorIndex;
-                $this->toc[] = ['id' => $id, 'text' => $plain, 'level' => $level];
+                if (!$inQuote) $this->toc[] = ['id' => $id, 'text' => $plain, 'level' => $level];
                 $out[] = '<h' . $level . ' id="' . $id . '">' . $content . '<a class="heading-anchor" href="#' . $id . '" aria-label="锚点">#</a></h' . $level . '>';
                 $i++;
                 continue;
@@ -97,7 +97,7 @@ class Markdown
                     $quoted[] = $m[1];
                     $i++;
                 }
-                $out[] = '<blockquote>' . $this->renderInner(implode("\n", $quoted)) . '</blockquote>';
+                $out[] = '<blockquote>' . $this->renderInner(implode("\n", $quoted), true) . '</blockquote>';
                 continue;
             }
 
@@ -113,7 +113,7 @@ class Markdown
             $i++;
             while ($i < $total && trim($lines[$i]) !== '') {
                 $next = $lines[$i];
-                if (preg_match('/^(#{1,6}\s|>\s?|\s*[-*+]\s|\s*\d+[.)]\s|```|CODEBLOCK\d+END)/', $next)) break;
+                if (preg_match('/^(#{1,6}\s|>\s?|\s*[-*+]\s|\s*\d+[.)]\s|```|\x00CODEBLOCK\d+END\x00)/', $next)) break;
                 if (str_contains($next, '|') && $i + 1 < $total && preg_match('/^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$/', $lines[$i + 1])) break;
                 $para[] = trim($next);
                 $i++;
@@ -159,11 +159,13 @@ class Markdown
     {
         $line = trim($line);
         $line = preg_replace('/^\||\|$/', '', $line) ?? '';
-        return array_map('trim', explode('|', $line));
+        $line = str_replace('\\|', "\x01PIPE\x01", $line);
+        return array_map(function ($c) { return trim(str_replace("\x01PIPE\x01", '|', $c)); }, explode('|', $line));
     }
 
     private function parseList(array $lines, int $i): array
     {
+        $startI = $i;
         $ordered = (bool)preg_match('/^\s*\d+[.)]\s/', $lines[$i]);
         $items = [];
         while ($i < count($lines)) {
@@ -183,8 +185,10 @@ class Markdown
             }
 
             $children = [];
+            $childIndent = null;
             while ($i < count($lines) && preg_match('/^(\s+)([-*+]|\d+[.)])\s+(.+)$/', $lines[$i], $cm) && strlen($cm[1]) > $indent) {
-                $children[] = preg_replace('/^\s+([-*+]|\d+[.)])\s+/', '', $lines[$i]);
+                if ($childIndent === null) $childIndent = strlen($cm[1]);
+                $children[] = substr($lines[$i], min($childIndent, strlen($cm[1])));
                 $i++;
             }
             $html = '<li' . ($task !== null ? ' class="task-item"' : '') . '>';
@@ -193,14 +197,17 @@ class Markdown
             }
             $html .= $this->inline($content);
             if ($children) {
-                $subOrdered = (bool)preg_match('/^\d/', trim($children[0]));
-                $tag = $subOrdered ? 'ol' : 'ul';
-                $html .= '<' . $tag . '><li>' . $this->inline(implode('<br>', $children)) . '</li></' . $tag . '>';
+                [$subHtml] = $this->parseList($children, 0);
+                $html .= $subHtml;
             }
             $items[] = $html . '</li>';
         }
         $tag = $ordered ? 'ol' : 'ul';
-        return ['<' . $tag . '>' . implode('', $items) . '</' . $tag . '>', $i];
+        $startAttr = '';
+        if ($ordered && preg_match('/^\s*(\d+)[.)]/', $lines[$startI ?? 0] ?? '', $sm) && (int)$sm[1] !== 1) {
+            $startAttr = ' start="' . (int)$sm[1] . '"';
+        }
+        return ['<' . $tag . $startAttr . '>' . implode('', $items) . '</' . $tag . '>', $i];
     }
 
     /**
@@ -238,7 +245,10 @@ class Markdown
             $href = $this->safeUrl($m[2]);
             $title = isset($m[3]) ? ' title="' . e($m[3]) . '"' : '';
             $external = preg_match('/^https?:\/\//i', $href);
-            return $keep('<a href="' . e($href) . '"' . $title . ($external ? ' target="_blank" rel="noopener noreferrer"' : '') . '>' . e($m[1]) . '</a>');
+            $label = e($m[1]);
+            $label = preg_replace('/\*\*(.+?)\*\*/s', '<strong>$1</strong>', $label) ?? $label;
+            $label = preg_replace('/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/s', '<em>$1</em>', $label) ?? $label;
+            return $keep('<a href="' . e($href) . '"' . $title . ($external ? ' target="_blank" rel="noopener noreferrer"' : '') . '>' . $label . '</a>');
         }, $text) ?? $text;
 
         // 自动链接
@@ -248,19 +258,19 @@ class Markdown
 
         // 强调：先转成占位符，避免随后的整体转义把生成的标签破坏
         $text = preg_replace_callback('/\*\*(.+?)\*\*/s', function ($m) use ($keep) {
-            return $keep('<strong>' . $m[1] . '</strong>');
+            return $keep('<strong>' . e($m[1]) . '</strong>');
         }, $text) ?? $text;
         $text = preg_replace_callback('/__(.+?)__/s', function ($m) use ($keep) {
-            return $keep('<strong>' . $m[1] . '</strong>');
+            return $keep('<strong>' . e($m[1]) . '</strong>');
         }, $text) ?? $text;
         $text = preg_replace_callback('/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/s', function ($m) use ($keep) {
-            return $keep('<em>' . $m[1] . '</em>');
+            return $keep('<em>' . e($m[1]) . '</em>');
         }, $text) ?? $text;
         $text = preg_replace_callback('/~~(.+?)~~/s', function ($m) use ($keep) {
-            return $keep('<del>' . $m[1] . '</del>');
+            return $keep('<del>' . e($m[1]) . '</del>');
         }, $text) ?? $text;
         $text = preg_replace_callback('/==(.+?)==/s', function ($m) use ($keep) {
-            return $keep('<mark>' . $m[1] . '</mark>');
+            return $keep('<mark>' . e($m[1]) . '</mark>');
         }, $text) ?? $text;
 
         // 剩余文本统一转义，裸 HTML 因此变成可见文本
@@ -325,6 +335,10 @@ class Markdown
                 if ($name === 'target') {
                     $value = ($value === '_blank') ? '_blank' : '_self';
                 }
+                if ($name === 'rel') {
+                    $value = trim(str_ireplace('opener', '', $value));
+                    if (strpos($value, 'noopener') === false) $value = trim($value . ' noopener noreferrer');
+                }
                 $out .= ' ' . $name . '="' . e($value) . '"';
             }
         }
@@ -345,6 +359,13 @@ class Markdown
             if (!in_array($scheme, ['http', 'https', 'mailto', 'tel', 'ftp'], true)) {
                 return '#';
             }
+            return $url;
+        }
+        if (str_starts_with($url, '//')) return 'https:' . $url;
+        // 子目录部署：站内绝对路径补根前缀
+        if (str_starts_with($url, '/') && function_exists('base_url')) {
+            $base = base_url();
+            if ($base !== '' && !str_starts_with($url, $base . '/')) return $base . $url;
         }
         return $url;
     }

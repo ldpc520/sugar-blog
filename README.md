@@ -6,19 +6,18 @@
 
 > sugarat.top 本身由 **ATQQ/sugar-blog** 仓库的 `packages/blogpress` 部署，主题包是 `@sugarat/theme`；示例仓库只是主题演示。本系统用 **PHP 7.3+ / SQLite** 实现同类页面，**写文章、改主题、改布局、改文案全部在后台完成，不需要改一行代码，也不需要 npm / 构建 / Composer**。
 
-## 快速开始（phpStudy 部署）
+## 快速开始
 
-项目已复制到 phpStudy 站点根目录：`A:\phpstudy_pro\WWW`
+把整目录放到站点根目录（phpStudy / 宝塔 / Apache / Nginx 均可），确保 `data/` 与 `uploads/` 可写、PHP 启用 `pdo_sqlite`。
 
-- 前台：http://127.0.0.1:8081/ （已在 nginx 配置 `blog-8081.conf`；本机 80 端口被 Kestrel 占用，故单独开 8081）
-- 后台：http://127.0.0.1:8081/admin.php
-- 如果 80 端口空闲，phpStudy 默认站点 `http://localhost/` 也会优先打开本博客（因为 `index.php` 优先于 `index.html`）
-- **首次访问自动跳转安装向导** `/install.php`：先做环境自检，再由你自己设置管理员用户名和密码，完成后写入 `data/install.lock` 锁定向导。账号密码完全由部署者决定，不存在默认弱口令，也不需要读任何文件
+- 前台：`http://你的域名/`
+- 后台：`http://你的域名/admin.php`
+- **首次访问自动跳转安装向导** `/install.php`：先做环境自检，再由你自己设置管理员用户名和密码，完成后写入 `data/install.lock` 锁定向导。账号密码完全由部署者决定，不存在默认弱口令
 
-在任意目录直接调试也可以：
+本地调试：
 
 ```bash
-A:/phpstudy_pro/Extensions/php/php7.3.4nts/php.exe -d session.save_path=C:/Windows/Temp -S 127.0.0.1:8000 -t A:/phpstudy_pro/WWW
+php -S 127.0.0.1:8000 -t .
 ```
 
 首次访问会自动创建 `data/blog.db`，默认配置已按 sugarat.top 复刻：站点名「粥里有勺糖」、标题旁标语、轮播副标题、6 篇示例文章及封面、右侧栏（作者卡片 / 精选文章，默认不显示标签云）、右上角带二维码的公告弹窗（蓝色 + 绿色双按钮）、顶部导航（含「技术笔记」下拉）。素材放在 `assets/`：`leaf-bg.webp`（同款手绘叶子背景，原尺寸平铺）、`sugarat-avatar.jpeg`（头像与 Logo）、`sugarat-qr.webp`（公告二维码）、`cover-*.webp`（示例封面）。这些路径都能在后台改成自己的图片。首次访问会先进入 `/install.php` 安装向导（环境自检 → 自设管理员账号密码 → 完成），向导结束后才开放前台。首页右上角有「后台」入口，未登录时点击会跳转到登录页；搜索框在站点名右侧，支持 `Ctrl / Cmd + K`。
@@ -44,7 +43,9 @@ A:/phpstudy_pro/Extensions/php/php7.3.4nts/php.exe -d session.save_path=C:/Windo
 | 明暗模式 | ✅ 一键切换并记忆 | ✅ 默认模式 |
 | 页脚 / ICP / 公安备案 | ✅ 页脚区 | ✅ 全部字段 |
 | 社交链接 | ✅ 图标 + 链接 | ✅ 增删改 |
-| RSS | ✅ `/?r=rss` | ✅ 开关 |
+| RSS | ✅ `/?r=rss`（含全文） | ✅ 开关 |
+| 站点地图 | ✅ `/?r=sitemap`、`/?r=robots` | 自动 |
+| 文章别名 URL | ✅ `/?r=post&slug=xxx` | 文章编辑页填写 |
 | 阅读时间 / 目录 / 相关文章 / 打赏 | ✅ 文章页 | ✅ 各自开关 |
 
 **额外能力**：Markdown 在线编辑器（工具栏 + 实时预览新窗口 + 图片上传）、文章草稿/发布切换、封面图、发布时间、排序值、数据备份与恢复、CSRF 防护、登录失败锁定。
@@ -89,7 +90,7 @@ php-blog/
 
 1. 整目录上传到站点根目录，PHP 版本 **7.3+** 即可（已在 phpStudy 的 PHP 7.3.4 实机验证），需启用 `pdo_sqlite` 扩展。
 2. 设置目录权限：`data/` 和 `uploads/` 给 `www` 用户**读写入**权限，其余目录只读。
-3. Apache 环境已附带 `.htaccess` 保护数据库与上传目录；Nginx 请在配置中加：
+3. Apache 环境已附带 `.htaccess`（根目录、`data/`、`uploads/` 各一份）保护数据库与上传目录；Nginx 请在配置中加：
 
 ```nginx
 location ~ ^/(data|includes|views)/ { deny all; }

@@ -67,6 +67,57 @@ function e($value): string
     return htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+/** 安全读取 POST 字符串参数（数组等异常类型一律返回空串，避免 "Array" 污染数据） */
+function post_str(string $key, string $default = ''): string
+{
+    $v = $_POST[$key] ?? $default;
+    return is_string($v) ? $v : (is_numeric($v) ? (string)$v : $default);
+}
+
+/** 站点绝对根地址：优先后台配置的 site_url，否则按当前请求推导（校验 Host 合法性） */
+function site_base_url(): string
+{
+    $configured = trim((string)setting('site', 'site_url', ''));
+    if ($configured !== '' && preg_match('#^https?://#i', $configured)) {
+        return rtrim($configured, '/');
+    }
+    $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+    $host = (string)($_SERVER['HTTP_HOST'] ?? 'localhost');
+    if (!preg_match('/^[a-zA-Z0-9.\-]+(:\d+)?$/', $host)) $host = 'localhost';
+    return $scheme . '://' . $host . base_url();
+}
+
+/** 公告内联样式白名单：只放行排版类属性，拦截 position/z-index 等覆盖层钓鱼写法 */
+function safe_inline_style(string $style): string
+{
+    $allow = ['text-align','font-size','font-weight','color','background','background-color',
+              'display','width','max-width','margin','margin-top','margin-bottom','padding','line-height'];
+    $out = [];
+    foreach (explode(';', $style) as $decl) {
+        if (strpos($decl, ':') === false) continue;
+        list($prop, $val) = explode(':', $decl, 2);
+        $prop = strtolower(trim($prop)); $val = trim($val);
+        if (!in_array($prop, $allow, true)) continue;
+        if (preg_match('/url\s*\(|expression|javascript:|[<>]/i', $val)) continue;
+        $out[] = $prop . ':' . $val;
+    }
+    return implode(';', $out);
+}
+
+/** 生成不冲突的 slug：撞名自动加 -2/-3 后缀 */
+function unique_slug(string $table, string $slug, int $excludeId = 0): string
+{
+    if (!in_array($table, ['posts','categories','tags'], true)) return $slug;
+    $base = $slug !== '' ? $slug : 'post';
+    $candidate = $base; $n = 1;
+    $stmt = DB::get()->prepare("SELECT COUNT(*) FROM $table WHERE slug = ? AND id != ?");
+    while (true) {
+        $stmt->execute([$candidate, $excludeId]);
+        if ((int)$stmt->fetchColumn() === 0) return $candidate;
+        $n++; $candidate = $base . '-' . $n;
+    }
+}
+
 /** 站点根路径，支持子目录部署 */
 function base_url(): string
 {
@@ -218,12 +269,30 @@ function parse_tags(string $tags): array
 
 function post_url(array $post): string
 {
+    if (!empty($post['slug'])) return url('post', ['slug' => $post['slug']]);
     return url('post', ['id' => $post['id']]);
 }
 
 function category_url(array $cat): string
 {
+    if (!empty($cat['slug'])) return url('category', ['slug' => $cat['slug']]);
     return url('category', ['id' => $cat['id']]);
+}
+
+function get_post_by_slug(string $slug): ?array
+{
+    $stmt = DB::get()->prepare('SELECT * FROM posts WHERE slug = ?');
+    $stmt->execute([$slug]);
+    $row = $stmt->fetch();
+    return $row ?: null;
+}
+
+function get_category_by_slug(string $slug): ?array
+{
+    foreach (get_categories() as $cat) {
+        if (($cat['slug'] ?? '') === $slug) return $cat;
+    }
+    return null;
 }
 
 function tag_url(string $tag): string
@@ -254,6 +323,22 @@ function get_posts(array $opts = []): array
     if (!empty($opts['featured'])) {
         $where[] = 'p.featured = 1';
     }
+    if (!empty($opts['exclude_id'])) {
+        $where[] = 'p.id != ?';
+        $args[] = (int)$opts['exclude_id'];
+    }
+    if (!empty($opts['exclude_ids']) && is_array($opts['exclude_ids'])) {
+        $ids = array_values(array_filter(array_map('intval', $opts['exclude_ids'])));
+        if ($ids) {
+            $where[] = 'p.id NOT IN (' . implode(',', array_fill(0, count($ids), '?')) . ')';
+            foreach ($ids as $eid) $args[] = $eid;
+        }
+    }
+    // 前台默认不显示未来时间的文章（后台列表传 include_future 关闭此过滤）
+    if ($status === 'published' && empty($opts['include_future'])) {
+        $where[] = 'p.published_at <= ?';
+        $args[] = date('Y-m-d H:i:s');
+    }
     if (!empty($opts['search'])) {
         $where[] = "(p.title LIKE ? ESCAPE '\\' OR p.content LIKE ? ESCAPE '\\' OR p.excerpt LIKE ? ESCAPE '\\')";
         $kw = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\%', '\_'], $opts['search']) . '%';
@@ -283,7 +368,7 @@ function get_posts(array $opts = []): array
     if (!in_array($order, $allowedOrder, true)) {
         $order = $allowedOrder[0];
     }
-    $limit = max(1, (int)($opts['limit'] ?? 10));
+    $limit = max(1, min(1000, (int)($opts['limit'] ?? 10)));
     $page  = max(1, (int)($opts['page'] ?? 1));
     $offset = ($page - 1) * $limit;
 
@@ -313,25 +398,33 @@ function get_post(int $id): ?array
 
 function get_category(int $id): ?array
 {
-    $stmt = DB::get()->prepare('SELECT * FROM categories WHERE id = ?');
-    $stmt->execute([$id]);
-    $row = $stmt->fetch();
-    return $row ?: null;
+    if ($id <= 0) return null;
+    foreach (get_categories() as $cat) {
+        if ((int)$cat['id'] === $id) return $cat;
+    }
+    return null;
 }
 
 function get_categories(): array
 {
-    return DB::get()->query('SELECT c.*, (SELECT COUNT(*) FROM posts p WHERE p.category_id = c.id AND p.status = "published") AS post_count FROM categories c ORDER BY c.sort_order ASC, c.id ASC')->fetchAll();
+    static $cache = null;
+    if ($cache === null) {
+        $cache = DB::get()->query('SELECT c.*, (SELECT COUNT(*) FROM posts p WHERE p.category_id = c.id AND p.status = "published" AND p.published_at <= datetime(\'now\',\'localtime\')) AS post_count FROM categories c ORDER BY c.sort_order ASC, c.id ASC')->fetchAll();
+    }
+    return $cache;
 }
 
 function get_tags(): array
 {
     $tags = DB::get()->query('SELECT * FROM tags ORDER BY sort_order ASC, id ASC')->fetchAll();
     $used = [];
-    $stmt = DB::get()->query("SELECT tags FROM posts WHERE status = 'published'");
-    foreach ($stmt->fetchAll() as $row) {
-        foreach (parse_tags($row['tags']) as $t) {
-            $used[$t] = ($used[$t] ?? 0) + 1;
+    try {
+        $stmt = DB::get()->query("SELECT je.value AS name, COUNT(*) AS c FROM posts p, json_each(p.tags) je WHERE p.status = 'published' AND p.published_at <= datetime(\'now\',\'localtime\') GROUP BY je.value");
+        foreach ($stmt->fetchAll() as $row) $used[$row['name']] = (int)$row['c'];
+    } catch (Throwable $e) {
+        $stmt = DB::get()->query("SELECT tags FROM posts WHERE status = 'published'");
+        foreach ($stmt->fetchAll() as $row) {
+            foreach (parse_tags($row['tags']) as $t) $used[$t] = ($used[$t] ?? 0) + 1;
         }
     }
     foreach ($tags as &$tag) {
@@ -351,8 +444,9 @@ function adjacent_post(array $post, bool $prev = true): ?array
 {
     $op = $prev ? '<' : '>';
     $order = $prev ? 'DESC' : 'ASC';
-    $stmt = DB::get()->prepare("SELECT * FROM posts WHERE status = 'published' AND published_at $op ? ORDER BY published_at $order LIMIT 1");
-    $stmt->execute([$post['published_at']]);
+    $stmt = DB::get()->prepare("SELECT * FROM posts WHERE status = 'published' AND published_at <= ? AND (published_at $op ? OR (published_at = ? AND id $op ?)) AND id != ? ORDER BY published_at $order, id $order LIMIT 1");
+    $now = date('Y-m-d H:i:s');
+    $stmt->execute([$now, $post['published_at'], $post['published_at'], (int)$post['id'], (int)$post['id']]);
     $row = $stmt->fetch();
     return $row ?: null;
 }
@@ -363,13 +457,20 @@ function upload_image(array $file): string
     if (empty($file['tmp_name']) || !is_uploaded_file($file['tmp_name'])) {
         throw new RuntimeException('没有选择文件');
     }
+    if (!empty($file['error'])) {
+        throw new RuntimeException('上传失败（错误码 ' . (int)$file['error'] . '），文件可能超过服务器限制');
+    }
     $tmp = $file['tmp_name'];
+    if (filesize($tmp) > 5 * 1024 * 1024) {
+        throw new RuntimeException('图片不能超过 5MB');
+    }
     $ext = detect_image_ext($tmp);
     if ($ext === '') {
         throw new RuntimeException('仅支持 JPG / PNG / GIF / WEBP 图片');
     }
-    if ($file['size'] > 5 * 1024 * 1024) {
-        throw new RuntimeException('图片不能超过 5MB');
+    $info = @getimagesize($tmp);
+    if ($info && ($info[0] > 8000 || $info[1] > 8000 || $info[0] * $info[1] > 25000000)) {
+        throw new RuntimeException('图片尺寸过大（宽高不超过 8000px、总像素不超过 2500 万）');
     }
     $dir = '/uploads/' . date('Ym');
     $full = dirname(__DIR__) . $dir;
@@ -377,6 +478,24 @@ function upload_image(array $file): string
     $name = date('His') . '_' . bin2hex(random_bytes(6)) . '.' . $ext;
     if (!move_uploaded_file($tmp, $full . '/' . $name)) {
         throw new RuntimeException('保存图片失败，请检查 uploads 目录权限');
+    }
+    // 有 GD 时重编码一遍：剥离 EXIF（含 GPS 位置）并清除图片尾部附加数据；GIF 保留动画不处理
+    if ($ext !== 'gif' && extension_loaded('gd')) {
+        $path = $full . '/' . $name;
+        $img = null;
+        if ($ext === 'jpg') $img = @imagecreatefromjpeg($path);
+        elseif ($ext === 'png') $img = @imagecreatefrompng($path);
+        elseif ($ext === 'webp' && function_exists('imagecreatefromwebp')) $img = @imagecreatefromwebp($path);
+        if ($img) {
+            if ($ext === 'png' || $ext === 'webp') { imagealphablending($img, false); imagesavealpha($img, true); }
+            $tmpOut = $path . '.tmp';
+            $ok = false;
+            if ($ext === 'jpg') $ok = imagejpeg($img, $tmpOut, 90);
+            elseif ($ext === 'png') $ok = imagepng($img, $tmpOut, 6);
+            elseif ($ext === 'webp' && function_exists('imagewebp')) $ok = imagewebp($img, $tmpOut, 90);
+            imagedestroy($img);
+            if ($ok && is_file($tmpOut)) rename($tmpOut, $path); else @unlink($tmpOut);
+        }
     }
     return $dir . '/' . $name;
 }
@@ -414,7 +533,21 @@ function detect_image_ext(string $path): string
 
 function is_logged_in(): bool
 {
-    return !empty($_SESSION['user_id']);
+    if (empty($_SESSION['user_id'])) return false;
+    static $verified = null;
+    if ($verified === null) {
+        try {
+            $stmt = DB::get()->prepare('SELECT COUNT(*) FROM users WHERE id = ?');
+            $stmt->execute([(int)$_SESSION['user_id']]);
+            $verified = (int)$stmt->fetchColumn() > 0;
+        } catch (Throwable $e) {
+            $verified = false;
+        }
+        if (!$verified) {
+            unset($_SESSION['user_id']);
+        }
+    }
+    return $verified;
 }
 
 /** 是否已完成安装：users 表存在管理员账号即视为已安装 */
@@ -438,12 +571,13 @@ function client_ip(): string
     if (filter_var($remote, FILTER_VALIDATE_IP) && in_array($remote, $trusted, true)) {
         foreach (['HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP'] as $key) {
             if (empty($_SERVER[$key])) continue;
-            // 从右往左取最后一个不可信跳之前的可信 IP：简化为取第一个合法字面量
-            foreach (explode(',', (string)$_SERVER[$key]) as $part) {
+            // 从右往左跳过可信代理，取第一个不可信 IP（防伪造 XFF 头）
+            $parts = array_reverse(explode(',', (string)$_SERVER[$key]));
+            foreach ($parts as $part) {
                 $ip = trim($part);
-                if (filter_var($ip, FILTER_VALIDATE_IP)) {
-                    return $ip;
-                }
+                if (!filter_var($ip, FILTER_VALIDATE_IP)) continue;
+                if (in_array($ip, $trusted, true)) continue;
+                return $ip;
             }
         }
     }
@@ -524,13 +658,13 @@ function pager(int $page, int $pages, string $baseLink): string
     $html = '<nav class="pager" aria-label="分页">';
     $from = max(1, $page - 2);
     $to = min($pages, $page + 2);
-    if ($page > 1) $html .= '<a class="pager-item" href="' . e(sprintf($baseLink, $page - 1)) . '">‹</a>';
-    if ($from > 1) $html .= '<a class="pager-item" href="' . e(sprintf($baseLink, 1)) . '">1</a><span class="pager-gap">…</span>';
+    if ($page > 1) $html .= '<a class="pager-item" href="' . e(str_replace('%d', (string)($page - 1), $baseLink)) . '">‹</a>';
+    if ($from > 1) $html .= '<a class="pager-item" href="' . e(str_replace('%d', '1', $baseLink)) . '">1</a><span class="pager-gap">…</span>';
     for ($i = $from; $i <= $to; $i++) {
-        $html .= '<a class="pager-item' . ($i === $page ? ' active' : '') . '" href="' . e(sprintf($baseLink, $i)) . '">' . $i . '</a>';
+        $html .= '<a class="pager-item' . ($i === $page ? ' active' : '') . '" href="' . e(str_replace('%d', (string)$i, $baseLink)) . '">' . $i . '</a>';
     }
-    if ($to < $pages) $html .= '<span class="pager-gap">…</span><a class="pager-item" href="' . e(sprintf($baseLink, $pages)) . '">' . $pages . '</a>';
-    if ($page < $pages) $html .= '<a class="pager-item" href="' . e(sprintf($baseLink, $page + 1)) . '">›</a>';
+    if ($to < $pages) $html .= '<span class="pager-gap">…</span><a class="pager-item" href="' . e(str_replace('%d', (string)$pages, $baseLink)) . '">' . $pages . '</a>';
+    if ($page < $pages) $html .= '<a class="pager-item" href="' . e(str_replace('%d', (string)($page + 1), $baseLink)) . '">›</a>';
     return $html . '</nav>';
 }
 
@@ -556,6 +690,7 @@ function resolve_link(string $link): string
         return $link;
     }
     if ($link[0] === '#') return $link;
+    if (str_starts_with($link, '//')) return 'https:' . $link;
     $base = base_url();
     if ($base !== '' && str_starts_with($link, '/') && !str_starts_with($link, $base . '/')) {
         return $base . $link;

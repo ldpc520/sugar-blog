@@ -1,0 +1,10 @@
+# PHP Blog - Apache protection
+Options -Indexes
+RewriteEngine On
+# Block direct access to database, includes and views
+RewriteRule ^(data|includes|views)(/|$) - [F,L]
+# Never execute scripts inside uploads
+RewriteRule ^uploads/.*\.(php|phtml|phar|cgi|pl|asp|aspx|jsp|shtml)$ - [F,L]
+<FilesMatch "\.(db|db-wal|db-shm|lock|sqlite)$">
+  Require all denied
+</FilesMatch>
