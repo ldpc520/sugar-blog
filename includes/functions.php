@@ -719,3 +719,154 @@ function icon_svg(string $name): string
     ];
     return $icons[$name] ?? $icons['link'];
 }
+
+/* ---------- 远程升级（GitHub 仓库检测 + 一键升级） ---------- */
+
+function update_repo(): string
+{
+    return defined('UPDATE_REPO') ? UPDATE_REPO : 'ldpc520/sugar-blog';
+}
+
+
+/** GET 远程内容：优先 curl（兼容性好），无 curl 时用 stream。失败返回 false。 */
+function http_get_remote(string $url, int $timeout = 10)
+{
+    if (function_exists('curl_init')) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_TIMEOUT => $timeout,
+            CURLOPT_USERAGENT => 'sugar-blog',
+        ]);
+        $body = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        curl_close($ch);
+        return ($body !== false && $code >= 200 && $code < 300) ? $body : false;
+    }
+    $ctx = stream_context_create(['http' => ['timeout' => $timeout, 'header' => "User-Agent: sugar-blog\r\n"], 'ssl' => ['verify_peer' => true]]);
+    return @file_get_contents($url, false, $ctx);
+}
+
+/** 检测远程最新版本，结果缓存 1 小时；$force 时立即重新检测。返回 ['latest'=>?string,'has_update'=>bool,'checked_at'=>int] */
+function check_remote_version(bool $force = false): array
+{
+    $cacheFile = dirname(DB_FILE) . '/version-check.json';
+    $cache = null;
+    if (is_file($cacheFile)) {
+        $cache = json_decode((string)@file_get_contents($cacheFile), true);
+    }
+    if (!$force && is_array($cache) && !empty($cache['checked_at']) && time() - (int)$cache['checked_at'] < 3600) {
+        return $cache;
+    }
+    $latest = null;
+    $url = 'https://raw.githubusercontent.com/' . update_repo() . '/main/includes/bootstrap.php';
+    $body = http_get_remote($url, 4);
+    if ($body !== false && preg_match("/BLOG_VERSION',\s*'([0-9][0-9A-Za-z.\-]*)'/", $body, $m)) {
+        $latest = $m[1];
+    }
+    if ($latest === null && is_array($cache) && !empty($cache['latest'])) {
+        $latest = $cache['latest']; // 检测失败时沿用上次结果
+    }
+    $result = [
+        'latest' => $latest,
+        'has_update' => $latest !== null && version_compare($latest, BLOG_VERSION, '>'),
+        'checked_at' => time(),
+    ];
+    @file_put_contents($cacheFile, json_encode($result));
+    return $result;
+}
+
+/**
+ * 应用升级包：校验结构与路径、备份当前程序、覆盖文件（不动 data/ 与 uploads/）。
+ * 成功返回 ['copied'=>int,'backup'=>string]，失败返回 ['error'=>string]。
+ */
+function apply_upgrade_package(string $zipPath): array
+{
+    if (!class_exists('ZipArchive')) return ['error' => '服务器未启用 ZipArchive 扩展，请在宝塔 PHP 设置里开启 zip 扩展'];
+    if (!is_file($zipPath) || filesize($zipPath) > 50 * 1024 * 1024) return ['error' => '升级包不存在或超过 50MB'];
+
+    $zip = new ZipArchive();
+    if ($zip->open($zipPath) !== true) return ['error' => '不是有效的 zip 压缩包'];
+    if ($zip->numFiles > 2000) { $zip->close(); return ['error' => '压缩包文件数量异常']; }
+
+    $names = [];
+    for ($i = 0; $i < $zip->numFiles; $i++) {
+        $n = str_replace('\\', '/', (string)$zip->getNameIndex($i));
+        if ($n === '' || $n[0] === '/' || strpos($n, '../') !== false || strpos($n, ':') !== false) {
+            $zip->close();
+            return ['error' => '压缩包包含不安全路径：' . $n];
+        }
+        $names[] = $n;
+    }
+    $prefix = '';
+    if (!in_array('index.php', $names, true)) {
+        foreach ($names as $n) {
+            if (preg_match('#^([^/]+)/index\.php$#', $n, $m)) { $prefix = $m[1] . '/'; break; }
+        }
+    }
+    foreach (['index.php', 'admin.php', 'includes/bootstrap.php'] as $need) {
+        if (!in_array($prefix . $need, $names, true)) { $zip->close(); return ['error' => '压缩包结构不对，缺少 ' . $need]; }
+    }
+
+    $root = dirname(__DIR__);
+    $staging = dirname(DB_FILE) . '/upgrade_tmp_' . date('YmdHis');
+    if (!mkdir($staging, 0755, true) && !is_dir($staging)) { $zip->close(); return ['error' => '无法创建临时目录，请检查 data/ 权限']; }
+    if (!$zip->extractTo($staging)) { $zip->close(); return ['error' => '解压失败']; }
+    $zip->close();
+    $srcRoot = $prefix !== '' ? $staging . '/' . rtrim($prefix, '/') : $staging;
+
+    $backupFile = dirname(DB_FILE) . '/backup-code-' . date('YmdHis') . '.zip';
+    $bz = new ZipArchive();
+    if ($bz->open($backupFile, ZipArchive::CREATE | ZipArchive::OVERWRITE) === true) {
+        $it = new RecursiveIteratorIterator(
+            new RecursiveCallbackFilterIterator(
+                new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS),
+                function ($cur) use ($root) {
+                    $rel = str_replace('\\', '/', substr($cur->getPathname(), strlen($root) + 1));
+                    return !preg_match('#^(data|uploads|\.git)(/|$)#', $rel);
+                }
+            ),
+            RecursiveIteratorIterator::LEAVES_ONLY
+        );
+        foreach ($it as $f) {
+            if ($f->isFile()) $bz->addFile($f->getPathname(), str_replace('\\', '/', substr($f->getPathname(), strlen($root) + 1)));
+        }
+        $bz->close();
+    }
+
+    $copied = 0;
+    $failed = [];
+    $it = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($srcRoot, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::SELF_FIRST
+    );
+    foreach ($it as $f) {
+        $rel = str_replace('\\', '/', substr($f->getPathname(), strlen($srcRoot) + 1));
+        if (preg_match('#^(data|uploads|\.git)(/|$)#', $rel) && $rel !== 'uploads/.htaccess' && $rel !== 'data/.htaccess') continue;
+        if ($rel === '.user.ini') continue;
+        $dest = $root . '/' . $rel;
+        if ($f->isDir()) {
+            if (!is_dir($dest)) @mkdir($dest, 0755, true);
+        } elseif ($f->isFile()) {
+            if (!is_dir(dirname($dest))) @mkdir(dirname($dest), 0755, true);
+            @chmod($dest, 0644);
+            if (@copy($f->getPathname(), $dest)) { @chmod($dest, 0644); $copied++; }
+            else $failed[] = $rel;
+        }
+    }
+
+    $clean = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($staging, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::CHILD_FIRST
+    );
+    foreach ($clean as $f) { $f->isDir() ? @rmdir($f->getPathname()) : @unlink($f->getPathname()); }
+    @rmdir($staging);
+    @unlink(dirname(DB_FILE) . '/version-check.json');
+
+    if ($failed) {
+        return ['error' => '有 ' . count($failed) . ' 个文件写入失败（' . implode('、', array_slice($failed, 0, 5)) . ' 等），多半是文件属主不是 www。请在服务器执行 chown -R www:www ' . $root . ' 后重试'];
+    }
+    if ($copied === 0) return ['error' => '没有文件被更新，请检查站点目录写入权限'];
+    return ['copied' => $copied, 'backup' => basename($backupFile)];
+}

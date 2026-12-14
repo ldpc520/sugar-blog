@@ -1,8 +1,29 @@
-<div class="page-head"><div><h1>系统升级</h1><p>上传压缩包，一键覆盖升级</p></div></div>
+<div class="page-head"><div><h1>系统升级</h1><p>远程在线升级，或上传压缩包覆盖升级</p></div></div>
 
 <div class="card settings-card upgrade-card">
-  <h2 class="upgrade-title">在线升级</h2>
-  <p class="muted upgrade-desc">当前版本 v<?= e(defined('BLOG_VERSION') ? BLOG_VERSION : '未知') ?>。上传新版源码压缩包（zip），程序会自动覆盖更新，不会动你的数据库（data/）和上传图片（uploads/），升级前会自动把旧文件备份到 data/，出问题可手动还原。</p>
+  <h2 class="upgrade-title">远程在线升级</h2>
+  <p class="muted upgrade-desc">源码仓库：<a href="https://github.com/<?= e(update_repo()) ?>" target="_blank" rel="noopener">github.com/<?= e(update_repo()) ?></a><br>
+  <?php if (!empty($versionCheck['has_update'])): ?>
+  发现新版本 <strong>v<?= e($versionCheck['latest']) ?></strong>（当前 v<?= e(BLOG_VERSION) ?>）。每次打开后台会自动检测，有新版会在这里和左侧菜单提示。
+  <?php elseif (!empty($versionCheck['latest'])): ?>
+  当前已是最新版本 v<?= e(BLOG_VERSION) ?>。每次打开后台会自动检测，有新版会在这里和左侧菜单提示。
+  <?php else: ?>
+  当前版本 v<?= e(BLOG_VERSION) ?>，暂时没检测到远程版本（服务器可能无法访问 GitHub）。每次打开后台会自动检测。
+  <?php endif; ?></p>
+  <div class="upgrade-form">
+    <a class="btn btn-ghost" href="<?= e(admin_url('upgrade', ['check' => 1])) ?>">立即检查</a>
+    <?php if (!empty($versionCheck['has_update'])): ?>
+    <form method="post" action="<?= e(admin_url('upgrade-remote')) ?>" style="margin:0" onsubmit="return confirm('确定升级到 v<?= e($versionCheck['latest']) ?> 吗？升级前会自动备份当前程序，不会动数据库和上传图片。')">
+      <?= csrf_field() ?>
+      <button class="btn btn-primary" type="submit">立即升级到 v<?= e($versionCheck['latest']) ?></button>
+    </form>
+    <?php endif; ?>
+  </div>
+
+  <hr class="upgrade-divider">
+
+  <h2 class="upgrade-title">本地上传升级</h2>
+  <p class="muted upgrade-desc">上传新版源码压缩包（zip），程序会自动覆盖更新，不会动你的数据库（data/）和上传图片（uploads/），升级前会自动把旧文件备份到 data/，出问题可手动还原。</p>
   <?php if (!class_exists('ZipArchive')): ?>
   <p class="upgrade-warn">服务器未启用 ZipArchive 扩展，请先在宝塔 PHP 设置里开启 zip 扩展。</p>
   <?php endif; ?>

@@ -1,7 +1,8 @@
 <?php
 declare(strict_types=1);
 
-define('BLOG_VERSION', '1.1.3');
+define('BLOG_VERSION', '1.2.0');
+define('UPDATE_REPO', 'ldpc520/sugar-blog');
 
 mb_internal_encoding('UTF-8');
 date_default_timezone_set('Asia/Shanghai');

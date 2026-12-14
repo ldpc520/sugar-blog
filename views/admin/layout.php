@@ -1,4 +1,4 @@
-<?php $adminUser = $adminUser ?? current_admin_user(); ?>
+<?php $adminUser = $adminUser ?? current_admin_user(); $versionCheck = check_remote_version(); ?>
 <!DOCTYPE html>
 <html lang="zh-CN" data-theme="dark">
 <head>
@@ -35,7 +35,7 @@
       <div class="nav-group-title">系统</div>
       <a class="side-link<?= $active === 'profile' ? ' active' : '' ?>" href="<?= e(admin_url('profile')) ?>"><span class="side-icon">♙</span>账号设置</a>
       <a class="side-link<?= $active === 'backup' ? ' active' : '' ?>" href="<?= e(admin_url('backup')) ?>"><span class="side-icon">▣</span>数据备份</a>
-      <a class="side-link<?= $active === 'upgrade' ? ' active' : '' ?>" href="<?= e(admin_url('upgrade')) ?>"><span class="side-icon">⬆</span>系统升级</a>
+      <a class="side-link<?= $active === 'upgrade' ? ' active' : '' ?>" href="<?= e(admin_url('upgrade')) ?>"><span class="side-icon">⬆</span>系统升级<?php if (!empty($versionCheck['has_update'])): ?><span class="side-badge">新版本</span><?php endif; ?></a>
       <a class="side-link" href="<?= e(url('home')) ?>" target="_blank"><span class="side-icon">↗</span>查看网站</a>
     </nav>
     <div class="sidebar-foot">
@@ -52,6 +52,9 @@
     </header>
 
     <div class="admin-content">
+      <?php if (!empty($versionCheck['has_update']) && $active !== 'upgrade'): ?>
+        <div class="alert alert-update">发现新版本 v<?= e($versionCheck['latest']) ?>（当前 v<?= e(BLOG_VERSION) ?>），<a href="<?= e(admin_url('upgrade')) ?>">去升级 →</a></div>
+      <?php endif; ?>
       <?php foreach (flash_get() as $flash): ?>
         <div class="alert alert-<?= e($flash['type']) ?>"><?= e($flash['message']) ?></div>
       <?php endforeach; ?>

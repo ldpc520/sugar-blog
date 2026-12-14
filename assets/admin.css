@@ -241,3 +241,6 @@ code{font-family:ui-monospace,Consolas,monospace;background:var(--ad-panel-2);pa
 .upgrade-warn{color:#d97706;margin:0 0 14px}
 
 .upgrade-divider{border:0;border-top:1px solid var(--ad-border,#e5e8ee);margin:24px 0}
+.side-badge{margin-left:auto;background:#e5484d;color:#fff;font-size:11px;line-height:1;padding:3px 7px;border-radius:999px}
+.alert-update{background:rgba(32,165,58,.12);border:1px solid rgba(32,165,58,.45);color:inherit}
+.alert-update a{color:var(--ad-brand);font-weight:600}

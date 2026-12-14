@@ -422,100 +422,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect(admin_url('backup'));
 
         case 'upgrade-upload':
-            $fail = function (string $msg): void {
-                flash('升级失败：' . $msg, 'error');
+            if (empty($_FILES['package']['tmp_name']) || !is_uploaded_file($_FILES['package']['tmp_name'])) {
+                flash('升级失败：请选择升级包文件', 'error');
                 redirect(admin_url('upgrade'));
-            };
-            if (!class_exists('ZipArchive')) $fail('服务器未启用 ZipArchive 扩展，请在宝塔 PHP 设置里开启 zip 扩展');
-            if (empty($_FILES['package']['tmp_name']) || !is_uploaded_file($_FILES['package']['tmp_name'])) $fail('请选择升级包文件');
-            if (!empty($_FILES['package']['error'])) $fail('上传失败（错误码 ' . (int)$_FILES['package']['error'] . '），文件可能超过服务器限制');
-            if (filesize($_FILES['package']['tmp_name']) > 50 * 1024 * 1024) $fail('升级包不能超过 50MB');
-
-            $zip = new ZipArchive();
-            if ($zip->open($_FILES['package']['tmp_name']) !== true) $fail('不是有效的 zip 压缩包');
-            if ($zip->numFiles > 2000) { $zip->close(); $fail('压缩包文件数量异常'); }
-
-            // 识别根目录前缀（支持 zip 内套一层文件夹）并校验结构与路径安全
-            $names = [];
-            for ($i = 0; $i < $zip->numFiles; $i++) {
-                $n = str_replace('\\', '/', (string)$zip->getNameIndex($i));
-                if ($n === '' || $n[0] === '/' || strpos($n, '../') !== false || strpos($n, ':') !== false) {
-                    $zip->close(); $fail('压缩包包含不安全路径：' . $n);
-                }
-                $names[] = $n;
             }
-            $prefix = '';
-            if (!in_array('index.php', $names, true)) {
-                foreach ($names as $n) {
-                    if (preg_match('#^([^/]+)/index\.php$#', $n, $m)) { $prefix = $m[1] . '/'; break; }
-                }
+            if (!empty($_FILES['package']['error'])) {
+                flash('升级失败：上传失败（错误码 ' . (int)$_FILES['package']['error'] . '），文件可能超过服务器限制', 'error');
+                redirect(admin_url('upgrade'));
             }
-            foreach (['index.php', 'admin.php', 'includes/bootstrap.php'] as $need) {
-                if (!in_array($prefix . $need, $names, true)) { $zip->close(); $fail('压缩包结构不对，缺少 ' . $need); }
+            $res = apply_upgrade_package($_FILES['package']['tmp_name']);
+            if (!empty($res['error'])) {
+                flash('升级失败：' . $res['error'], 'error');
+            } else {
+                flash('升级完成，共更新 ' . $res['copied'] . ' 个文件。旧版程序已备份到 data/' . $res['backup']);
             }
+            redirect(admin_url('upgrade'));
 
-            $root = __DIR__;
-            $staging = dirname(DB_FILE) . '/upgrade_tmp_' . date('YmdHis');
-            if (!mkdir($staging, 0755, true) && !is_dir($staging)) { $zip->close(); $fail('无法创建临时目录，请检查 data/ 权限'); }
-            if (!$zip->extractTo($staging)) { $zip->close(); $fail('解压失败'); }
-            $zip->close();
-            $srcRoot = $prefix !== '' ? $staging . '/' . rtrim($prefix, '/') : $staging;
-
-            // 升级前备份当前程序文件（不含 data/uploads 内容）
-            $backupFile = dirname(DB_FILE) . '/backup-code-' . date('YmdHis') . '.zip';
-            $bz = new ZipArchive();
-            if ($bz->open($backupFile, ZipArchive::CREATE | ZipArchive::OVERWRITE) === true) {
-                $it = new RecursiveIteratorIterator(
-                    new RecursiveCallbackFilterIterator(
-                        new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS),
-                        function ($cur) use ($root) {
-                            $rel = str_replace('\\', '/', substr($cur->getPathname(), strlen($root) + 1));
-                            return !preg_match('#^(data|uploads|\.git)(/|$)#', $rel);
-                        }
-                    ),
-                    RecursiveIteratorIterator::LEAVES_ONLY
-                );
-                foreach ($it as $f) {
-                    if ($f->isFile()) $bz->addFile($f->getPathname(), str_replace('\\', '/', substr($f->getPathname(), strlen($root) + 1)));
-                }
-                $bz->close();
+        case 'upgrade-remote':
+            $zipUrl = 'https://codeload.github.com/' . update_repo() . '/zip/refs/heads/main';
+            $tmpZip = dirname(DB_FILE) . '/remote-upgrade.zip';
+            $data = http_get_remote($zipUrl, 60);
+            if ($data === false || strlen($data) < 1024) {
+                flash('远程升级失败：下载升级包失败，请检查服务器能否访问 GitHub，或改用本地上传升级', 'error');
+                redirect(admin_url('upgrade'));
             }
-
-            // 覆盖程序文件：跳过 data/、uploads/（保留数据库与图片）、.user.ini、.git
-            $copied = 0;
-            $failed = [];
-            $it = new RecursiveIteratorIterator(
-                new RecursiveDirectoryIterator($srcRoot, FilesystemIterator::SKIP_DOTS),
-                RecursiveIteratorIterator::SELF_FIRST
-            );
-            foreach ($it as $f) {
-                $rel = str_replace('\\', '/', substr($f->getPathname(), strlen($srcRoot) + 1));
-                if (preg_match('#^(data|uploads|\.git)(/|$)#', $rel) && $rel !== 'uploads/.htaccess' && $rel !== 'data/.htaccess') continue;
-                if ($rel === '.user.ini') continue;
-                $dest = $root . '/' . $rel;
-                if ($f->isDir()) {
-                    if (!is_dir($dest)) mkdir($dest, 0755, true);
-                } elseif ($f->isFile()) {
-                    if (!is_dir(dirname($dest))) mkdir(dirname($dest), 0755, true);
-                    @chmod($dest, 0644);
-                    if (@copy($f->getPathname(), $dest)) { @chmod($dest, 0644); $copied++; }
-                    else $failed[] = $rel;
-                }
+            file_put_contents($tmpZip, $data);
+            $res = apply_upgrade_package($tmpZip);
+            @unlink($tmpZip);
+            if (!empty($res['error'])) {
+                flash('远程升级失败：' . $res['error'], 'error');
+            } else {
+                flash('远程升级完成，共更新 ' . $res['copied'] . ' 个文件。旧版程序已备份到 data/' . $res['backup']);
             }
-
-            // 清理临时目录
-            $clean = new RecursiveIteratorIterator(
-                new RecursiveDirectoryIterator($staging, FilesystemIterator::SKIP_DOTS),
-                RecursiveIteratorIterator::CHILD_FIRST
-            );
-            foreach ($clean as $f) { $f->isDir() ? @rmdir($f->getPathname()) : @unlink($f->getPathname()); }
-            @rmdir($staging);
-
-            if ($failed) {
-                $fail('有 ' . count($failed) . ' 个文件写入失败（' . implode('、', array_slice($failed, 0, 5)) . ' 等），多半是文件属主不是 www。请在服务器执行 chown -R www:www ' . $root . ' 后重试');
-            }
-            if ($copied === 0) $fail('没有文件被更新，请检查站点目录写入权限');
-            flash('升级完成，共更新 ' . $copied . ' 个文件。旧版程序已备份到 data/' . basename($backupFile));
             redirect(admin_url('upgrade'));
 
         case 'upload':
@@ -615,6 +553,7 @@ switch ($route) {
         break;
 
     case 'upgrade':
+        $versionCheck = check_remote_version(!empty($_GET['check']));
         $active = 'upgrade';
         $title = '系统升级';
         $bodyFile = __DIR__ . '/views/admin/upgrade.php';
